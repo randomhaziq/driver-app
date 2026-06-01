@@ -1,20 +1,185 @@
 <ion-header [translucent]="true">
   <ion-toolbar>
-    <ion-title>
-      Blank
-    </ion-title>
+    <ion-title>Campus Driver Console</ion-title>
   </ion-toolbar>
 </ion-header>
 
-<ion-content [fullscreen]="true">
-  <ion-header collapse="condense">
-    <ion-toolbar>
-      <ion-title size="large">Blank</ion-title>
-    </ion-toolbar>
-  </ion-header>
-
-  <div id="container">
-    <strong>Ready to create an app?</strong>
-    <p>Start with Ionic <a target="_blank" rel="noopener noreferrer" href="https://ionicframework.com/docs/components">UI Components</a></p>
+<ion-content [fullscreen]="true" class="driver-content">
+  <div class="hero">
+    <p class="eyebrow">Driver Mobile App</p>
+    <h1>Start trips, share location, and keep campus riders updated.</h1>
+    <p class="hero-copy">
+      This frontend covers the driver module only and is ready for backend integration through the service layer.
+    </p>
   </div>
+
+  <ion-card class="status-card">
+    <ion-card-content>
+      <div class="status-row">
+        <div>
+          <ion-chip color="success" *ngIf="session">
+            <ion-icon name="log-in-outline"></ion-icon>
+            <ion-label>{{ session.name }}</ion-label>
+          </ion-chip>
+          <ion-chip color="medium" *ngIf="!session">
+            <ion-icon name="pause-circle-outline"></ion-icon>
+            <ion-label>Signed out</ion-label>
+          </ion-chip>
+        </div>
+        <ion-badge [color]="trackerMode === 'gps' ? 'success' : trackerMode === 'simulation' ? 'warning' : 'medium'">
+          {{ trackerMode | titlecase }}
+        </ion-badge>
+      </div>
+      <p class="status-text">{{ gpsStatus }}</p>
+    </ion-card-content>
+  </ion-card>
+
+  <ion-card class="panel">
+    <ion-card-header>
+      <ion-card-title>Driver Login</ion-card-title>
+      <ion-card-subtitle>Use your assigned driver credentials to access the trip controls.</ion-card-subtitle>
+    </ion-card-header>
+    <ion-card-content>
+      <form [formGroup]="loginForm" class="form-grid">
+        <ion-item lines="none" class="input-item">
+          <ion-label position="stacked">Email</ion-label>
+          <ion-input type="email" formControlName="email" placeholder="driver@campus.edu"></ion-input>
+        </ion-item>
+
+        <ion-item lines="none" class="input-item">
+          <ion-label position="stacked">Password</ion-label>
+          <ion-input type="password" formControlName="password" placeholder="password123"></ion-input>
+        </ion-item>
+
+        <div class="actions">
+          <ion-button (click)="login()" [disabled]="isLoggingIn || !!session">
+            <ion-icon slot="start" name="log-in-outline"></ion-icon>
+            {{ isLoggingIn ? 'Signing in...' : 'Sign In' }}
+          </ion-button>
+          <ion-button fill="outline" color="medium" (click)="logout()" [disabled]="!session">
+            <ion-icon slot="start" name="log-out-outline"></ion-icon>
+            Sign Out
+          </ion-button>
+        </div>
+
+        <ion-note color="medium">
+          Demo account: {{ demoCredentials.email }} / {{ demoCredentials.password }}
+        </ion-note>
+      </form>
+    </ion-card-content>
+  </ion-card>
+
+  <ion-card class="panel">
+    <ion-card-header>
+      <ion-card-title>Trip Control</ion-card-title>
+      <ion-card-subtitle>Select an assigned bus, start the trip, and begin sending GPS updates.</ion-card-subtitle>
+    </ion-card-header>
+    <ion-card-content>
+      <form [formGroup]="tripForm" class="form-grid">
+        <ion-item lines="none" class="input-item">
+          <ion-label position="stacked">Assigned Bus</ion-label>
+          <ion-select formControlName="busId" interface="popover" placeholder="Choose a bus" [disabled]="!session || !!activeTrip">
+            <ion-select-option *ngFor="let bus of buses" [value]="bus.id">
+              {{ bus.busCode }} - {{ bus.plateNumber }}
+            </ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item lines="none" class="input-item">
+          <ion-label position="stacked">Update Interval</ion-label>
+          <ion-select formControlName="updateInterval" interface="popover">
+            <ion-select-option [value]="5">Every 5 seconds</ion-select-option>
+            <ion-select-option [value]="10">Every 10 seconds</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <div class="actions">
+          <ion-button color="tertiary" (click)="startTrip()" [disabled]="!canStartTrip || isStartingTrip">
+            <ion-icon slot="start" name="play-circle-outline"></ion-icon>
+            {{ isStartingTrip ? 'Starting...' : 'Start Trip' }}
+          </ion-button>
+          <ion-button color="success" (click)="beginTracking()" [disabled]="!canTrack">
+            <ion-icon slot="start" name="locate-outline"></ion-icon>
+            Start Sharing
+          </ion-button>
+          <ion-button fill="outline" color="warning" (click)="stopTracking()" [disabled]="!isTracking">
+            <ion-icon slot="start" name="pause-circle-outline"></ion-icon>
+            Pause Sharing
+          </ion-button>
+        </div>
+      </form>
+
+      <div class="trip-summary" *ngIf="selectedBus">
+        <div>
+          <ion-icon name="bus-outline"></ion-icon>
+          <span>{{ selectedBus.busCode }}</span>
+        </div>
+        <div>
+          <ion-icon name="map-outline"></ion-icon>
+          <span>{{ selectedBus.routeName }}</span>
+        </div>
+        <div>
+          <ion-icon name="time-outline"></ion-icon>
+          <span>{{ tripForm.getRawValue().updateInterval }} sec updates</span>
+        </div>
+      </div>
+    </ion-card-content>
+  </ion-card>
+
+  <ion-card class="panel">
+    <ion-card-header>
+      <ion-card-title>Live GPS Snapshot</ion-card-title>
+      <ion-card-subtitle>Shows the latest location payload that would be sent to the backend.</ion-card-subtitle>
+    </ion-card-header>
+    <ion-card-content>
+      <div class="gps-grid" *ngIf="latestLocation; else emptyState">
+        <div class="metric">
+          <span>Latitude</span>
+          <strong>{{ latestLocation.latitude | number:'1.4-6' }}</strong>
+        </div>
+        <div class="metric">
+          <span>Longitude</span>
+          <strong>{{ latestLocation.longitude | number:'1.4-6' }}</strong>
+        </div>
+        <div class="metric">
+          <span>Timestamp</span>
+          <strong>{{ latestLocation.recordedAt | date:'mediumTime' }}</strong>
+        </div>
+        <div class="metric">
+          <span>Updates Sent</span>
+          <strong>{{ updatesSent }}</strong>
+        </div>
+      </div>
+
+      <ng-template #emptyState>
+        <div class="empty-state">
+          <ion-icon name="navigate-outline"></ion-icon>
+          <p>Start a trip and enable sharing to generate live location updates.</p>
+        </div>
+      </ng-template>
+    </ion-card-content>
+  </ion-card>
+
+  <ion-card class="panel">
+    <ion-card-header>
+      <ion-card-title>Recent Payloads</ion-card-title>
+      <ion-card-subtitle>Useful for presentation and testing evidence.</ion-card-subtitle>
+    </ion-card-header>
+    <ion-card-content>
+      <ion-list lines="none" *ngIf="locationHistory.length > 0; else noHistory">
+        <ion-item class="history-item" *ngFor="let item of locationHistory; trackBy: trackByTimestamp">
+          <ion-icon slot="start" name="pin-outline"></ion-icon>
+          <ion-label>
+            <h3>{{ item.latitude | number:'1.4-6' }}, {{ item.longitude | number:'1.4-6' }}</h3>
+            <p>{{ item.recordedAt | date:'medium' }}</p>
+          </ion-label>
+          <ion-note slot="end">{{ item.busId }}</ion-note>
+        </ion-item>
+      </ion-list>
+
+      <ng-template #noHistory>
+        <ion-text color="medium">No location payloads yet.</ion-text>
+      </ng-template>
+    </ion-card-content>
+  </ion-card>
 </ion-content>
